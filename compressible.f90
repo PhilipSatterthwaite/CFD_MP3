@@ -10,12 +10,12 @@ module compressible
 
     real(DP), parameter :: wall_temp = 300.0_DP
     real(DP), parameter :: gamma = 1.4_DP
-    real(DP), parameter :: R = 287.0_DP !J/kgK
+    real(DP), parameter :: R = 287.0_DP
     real(DP), parameter :: Re = 100.0_DP
     real(DP), parameter :: Pr = 0.7_DP
 
-    real(DP), parameter :: pressure_init = 100000.0_DP !pascals
-    real(DP), parameter :: temp_init = 300.0_DP !K
+    real(DP), parameter :: pressure_init = 100000.0_DP
+    real(DP), parameter :: temp_init = 300.0_DP
 
     real(DP) :: cp, omega, a_0, vel_wall
     real(DP) :: nu, lam_rhocp
@@ -23,25 +23,20 @@ module compressible
     real(DP) :: delx, dely, delt
     real(DP) :: time
 
-    ! Inputs
     integer :: NP
     real(DP) :: Ma
     real(DP) :: len
 
     contains
 
-    subroutine compressible_initialize(NP_in, Ma_in, len_in)
+    subroutine compressible_initialize(NP_in, Ma_in)
         use precision
         implicit none
         integer, intent(in) :: NP_in
         real(DP), intent(in) :: Ma_in
-        real(DP), intent(in) :: len_in
-
-        real(DP), dimension(0:NP+1,0:NP+1):: u_vec, u_new
 
         NP = NP_in
         Ma = Ma_in
-        len = len_in
 
         ! Allocate and initialize variables
         allocate(pressure(0:NP+1,0:NP+1))
@@ -61,51 +56,64 @@ module compressible
         a_0 = sqrt(gamma*R*temp_init)
         vel_wall = Ma*a_0
         nu = 0.025_DP*a_0/100.0_DP
-        !print *, nu
-        !stop
+
+        len = 100.0_DP/vel_wall*nu
         lam_rhocp = nu/0.7_DP
         cp = R*gamma/(gamma - 1.0_DP)
         omega = 2.0_DP/len**2*nu
 
-
         ! Discretizations
         delx = len/real(NP, DP)
         dely = len/real(NP, DP)
-
         time = 0.0_DP
 
     end subroutine compressible_initialize
 
 
-    subroutine compressible_run(delt, t_end)
+    subroutine compressible_run(delt_in, t_end)
         use precision
         implicit none
-        real(DP), intent(in) :: delt
+        real(DP), intent(in) :: delt_in
         real(DP), intent(in) :: t_end
 
+        real(DP) :: delt
         integer :: NT, time_int
         integer :: p,q
+        integer :: percent_done, next_print
 
         real(DP) :: CFL
+        delt = delt_in
 
+        if (delt_in.lt.0.0_DP) then
+            delt = 0.005_DP*delx/(abs(vel_wall) + abs(a_0))
+        end if
         CFL = (abs(vel_wall) + abs(a_0))/delx*delt
         print *, "CFL", CFL
+        print *, "Diffusive Convergence", nu*delt/delx**2
         if (CFL.ge.1.0_DP) then
-            print *, "CFL too large"
+            print *, "Advective CFL too large"
             stop
         end if
-
-        !t_end = 10.0_DP*omega
+        if (nu*delt/delx**2.gt.0.5_DP) then
+            print *, "Diffusive CFL too large"
+            stop
+        end if
 
         if (t_end.gt.0.0_DP) then
             NT = int(t_end/delt,8)
         else
-            NT = int(10.0_DP*omega/delt,8)
+            NT = int(10.0_DP/omega/delt,8)
         end if
 
-        do time_int = 1,(NT-1)
+
+        next_print = 1
+
+        do time_int = 1, NT-1
+
+            percent_done = int(100.0_DP * real(time_int) / real(NT-1))
+
             time = time + delt
-            print *, "time: ", time, 10.0_DP*omega, CFL
+            print *, "time: ", time, 10.0_DP/omega, CFL, len
             ! Update parameters
             do q = 1,NP
                 do p = 1,NP
@@ -173,52 +181,14 @@ module compressible
             !yvel(NP+1,2) - yvel(NP+1,0) + yvel(NP,2) - yvel(NP,0) = 0
             yvel(NP+1,0) = yvel(NP+1,2) + yvel(NP,2) - yvel(NP,0)
 
-
-
-            
-            !print *,xvel(1,1:NP)
-            !print *, xvel(0,1:NP)
-
             call compressible_updatevecs()
             
-            if (.false.) then
-                print *, "dens"
-                do p = 0,NP+1
-                    print *, dens(:,p)
-                end do
-                print *, "X"
-                do p = 0,NP+1
-                    print *, xvel(:,p)
-                end do
-                print *, "Y"
-                do p = 0,NP+1
-                    print *, yvel(:,p)
-                end do
-                print *, "ener"
-                do p = 0,NP+1
-                    print *, ener(:,p)
-                end do
-                print *, "temp"
-                do p = 0,NP+1
-                    print *, temperature(:,p)
-                end do
-                print *, "press"
-                do p = 0,NP+1
-                    print *, pressure(:,p)
-                end do
-            end if
-            !stop
-
-            !print *, yvel(1:NP,1)
-            !print *, ener(1:NP,1)
-            !if (time_int.eq.20) stop
             if (any(dens.ne.dens)) stop
             if (any(xvel.ne.xvel)) stop
             if (any(yvel.ne.yvel)) stop
             if (any(ener.ne.ener)) stop
 
         end do
-
 
         return
         contains 
@@ -240,28 +210,6 @@ module compressible
             do q = 1,NP
                 do p = 1,NP
                     ! Continuity
-                    !if (abs(xvel(p,q)) > 0.0_DP) then
-                    !    usign = xvel(p,q)/abs(xvel(p,q))
-                    !else
-                    !    usign = 0.0_DP
-                    !end if
-                    !if (abs(yvel(p,q)) > 0.0_DP) then
-                    !    vsign = yvel(p,q)/abs(yvel(p,q))
-                    !else
-                    !    vsign = 0.0_DP
-                    !end if
-                    !rhs(1,(p-1)*NP + q) = (dens_new(p,q) - dens(p,q))/delt
-                    !rhs(1,(p-1)*NP + q) = rhs(1,(p-1)*NP + q) &
-                    !    + max(usign,0.0_DP)*(dens(p,q)*xvel(p,q) - dens(p-1,q)*xvel(p-1,q))/(delx) &
-                    !    - min(usign,0.0_DP)*(dens(p+1,q)*xvel(p+1,q) - dens(p,q)*xvel(p,q))/(delx) &
-                    !    + max(vsign,0.0_DP)*(dens(p,q)*yvel(p,q) - dens(p,q-1)*yvel(p,q-1))/(delx) &
-                    !    - min(vsign,0.0_DP)*(dens(p,q+1)*yvel(p,q+1) - dens(p,q)*yvel(p,q))/(delx)
-                    !Flux_plus = (dens(p,q)*xvel(p,q) + dens(p+1,q)*xvel(p+1,q))/2.0_DP
-                    !Flux_minus = (dens(p,q)*xvel(p,q) + dens(p-1,q)*xvel(p-1,q))/2.0_DP
-                    !rhs(1,(p-1)*NP + q) = rhs(1,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
-                    !Flux_plus = (dens(p,q)*yvel(p,q) + dens(p,q+1)*yvel(p,q+1))/2.0_DP
-                    !Flux_minus = (dens(p,q)*yvel(p,q) + dens(p,q-1)*yvel(p,q-1))/2.0_DP
-                    !rhs(1,(p-1)*NP + q) = rhs(1,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
                     usign = (xvel(p,q)+xvel(p+1,q)+1.0e-10_DP)/abs((xvel(p,q)+xvel(p+1,q))+1.0e-10_DP)
                     Flux_plus = max(usign,0.0_DP)*(dens(p,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q))) &
                         - min(usign,0.0_DP)*(dens(p+1,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q)))
@@ -279,32 +227,18 @@ module compressible
                     rhs(1,(p-1)*NP + q) = rhs(1,(p-1)*NP + q) - (Flux_plus - Flux_minus) / dely
 
                     ! X Momentum
-                    !rhs(2,(p-1)*NP + q) = (dens_new(p,q)*xvel_new(p,q) - dens(p,q)*xvel(p,q))/delt
-                    !rhs(2,(p-1)*NP + q) = rhs(2,(p-1)*NP + q) &
-                    !    + max(usign,0.0_DP)*(dens(p,q)*xvel(p,q)*xvel(p,q) - dens(p-1,q)*xvel(p-1,q)*xvel(p-1,q))/(delx) &
-                    !    - min(usign,0.0_DP)*(dens(p+1,q)*xvel(p+1,q)*xvel(p+1,q) - dens(p,q)*xvel(p,q)*xvel(p,q))/(delx) &
-                    !    + max(vsign,0.0_DP)*(dens(p,q)*yvel(p,q)*xvel(p,q) - dens(p,q-1)*yvel(p,q-1)*xvel(p,q-1))/(delx) &
-                    !    - min(vsign,0.0_DP)*(dens(p,q+1)*yvel(p,q+1)*xvel(p,q+1) - dens(p,q)*yvel(p,q)*xvel(p,q))/(delx)
-
-                    !Flux_plus = (dens(p,q)*xvel(p,q)*xvel(p,q) + dens(p+1,q)*xvel(p+1,q)*xvel(p+1,q))/2.0_DP
-                    !Flux_minus = (dens(p,q)*xvel(p,q)*xvel(p,q) + dens(p-1,q)*xvel(p-1,q)*xvel(p-1,q))/2.0_DP
-                    !rhs(2,(p-1)*NP + q) = rhs(2,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
-                    !Flux_plus = (dens(p,q)*xvel(p,q)*yvel(p,q) + dens(p,q+1)*xvel(p,q+1)*yvel(p,q+1))/2.0_DP
-                    !Flux_minus = (dens(p,q)*xvel(p,q)*yvel(p,q) + dens(p,q-1)*xvel(p,q-1)*yvel(p,q-1))/2.0_DP
-                    !rhs(2,(p-1)*NP + q) = rhs(2,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
-
-                    usign = (xvel(p,q)+xvel(p+1,q)-1.0e-10_DP)/abs((xvel(p,q)+xvel(p+1,q))-1.0e-10_DP)
+                    usign = (xvel(p,q)+xvel(p+1,q)+1.0e-10_DP)/abs((xvel(p,q)+xvel(p+1,q))+1.0e-10_DP)
                     Flux_plus = max(usign,0.0_DP)*(dens(p,q)*xvel(p,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q))) &
                         - min(usign,0.0_DP)*(dens(p+1,q)*xvel(p+1,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q)))
-                    usign = (xvel(p,q)+xvel(p-1,q)-1.0e-10_DP)/abs((xvel(p,q)+xvel(p-1,q))-1.0e-10_DP)
+                    usign = (xvel(p,q)+xvel(p-1,q)+1.0e-10_DP)/abs((xvel(p,q)+xvel(p-1,q))+1.0e-10_DP)
                     Flux_minus = max(usign,0.0_DP)*(dens(p-1,q)*xvel(p-1,q)*0.5_DP*(xvel(p,q)+xvel(p-1,q))) &
                         - min(usign,0.0_DP)*(dens(p,q)*xvel(p,q)*0.5_DP*(xvel(p,q)+xvel(p-1,q)))
                     rhs(2,(p-1)*NP + q) = rhs(2,(p-1)*NP + q) - (Flux_plus - Flux_minus) / delx
                     
-                    vsign = (yvel(p,q)+yvel(p,q+1)-1.0e-10_DP)/abs((yvel(p,q)+yvel(p,q+1))-1.0e-10_DP)
+                    vsign = (yvel(p,q)+yvel(p,q+1)+1.0e-10_DP)/abs((yvel(p,q)+yvel(p,q+1))+1.0e-10_DP)
                     Flux_plus = max(vsign,0.0_DP)*(dens(p,q)*xvel(p,q)*0.5_DP*(yvel(p,q)+yvel(p,q+1))) &
                         - min(vsign,0.0_DP)*(dens(p,q+1)*xvel(p,q+1)*0.5_DP*(yvel(p,q)+yvel(p,q+1)))
-                    vsign = (yvel(p,q)+yvel(p,q-1)-1.0e-10_DP)/abs((yvel(p,q)+yvel(p,q-1))-1.0e-10_DP)
+                    vsign = (yvel(p,q)+yvel(p,q-1)+1.0e-10_DP)/abs((yvel(p,q)+yvel(p,q-1))+1.0e-10_DP)
                     Flux_minus = max(vsign,0.0_DP)*(dens(p,q-1)*xvel(p,q-1)*0.5_DP*(yvel(p,q)+yvel(p,q-1))) &
                         - min(vsign,0.0_DP)*(dens(p,q)*xvel(p,q)*0.5_DP*(yvel(p,q)+yvel(p,q-1)))
                     rhs(2,(p-1)*NP + q) = rhs(2,(p-1)*NP + q) - (Flux_plus - Flux_minus) / dely
@@ -331,19 +265,6 @@ module compressible
 
 
                     ! Y Momentum
-                    !rhs(3,(p-1)*NP + q) = (dens_new(p,q)*yvel_new(p,q) - dens(p,q)*yvel(p,q))/delt
-                    !rhs(3,(p-1)*NP + q) = rhs(3,(p-1)*NP + q) &
-                    !    + max(usign,0.0_DP)*(dens(p,q)*xvel(p,q)*yvel(p,q) - dens(p-1,q)*xvel(p-1,q)*yvel(p-1,q))/(delx) &
-                    !    - min(usign,0.0_DP)*(dens(p+1,q)*xvel(p+1,q)*yvel(p+1,q) - dens(p,q)*xvel(p,q)*yvel(p,q))/(delx) &
-                    !    + max(vsign,0.0_DP)*(dens(p,q)*yvel(p,q)*yvel(p,q) - dens(p,q-1)*yvel(p,q-1)*yvel(p,q-1))/(delx) &
-                    !    - min(vsign,0.0_DP)*(dens(p,q+1)*yvel(p,q+1)*yvel(p,q+1) - dens(p,q)*yvel(p,q)*yvel(p,q))/(delx)
-                    !Flux_plus = (dens(p,q)*yvel(p,q)*xvel(p,q) + dens(p+1,q)*yvel(p+1,q)*xvel(p+1,q))/2.0_DP
-                    !Flux_minus = (dens(p,q)*yvel(p,q)*xvel(p,q) + dens(p-1,q)*yvel(p-1,q)*xvel(p-1,q))/2.0_DP
-                    !rhs(3,(p-1)*NP + q) = rhs(3,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
-                    !Flux_plus = (dens(p,q)*yvel(p,q)*yvel(p,q) + dens(p,q+1)*yvel(p,q+1)*yvel(p,q+1))/2.0_DP
-                    !Flux_minus = (dens(p,q)*yvel(p,q)*yvel(p,q) + dens(p,q-1)*yvel(p,q-1)*yvel(p,q-1))/2.0_DP
-                    !rhs(3,(p-1)*NP + q) = rhs(3,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
-
                     usign = (xvel(p,q)+xvel(p+1,q)+1.0e-10_DP)/abs((xvel(p,q)+xvel(p+1,q))+1.0e-10_DP)
                     Flux_plus = max(usign,0.0_DP)*(dens(p,q)*yvel(p,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q))) &
                         - min(usign,0.0_DP)*(dens(p+1,q)*yvel(p+1,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q)))
@@ -362,10 +283,10 @@ module compressible
 
                     rhs(3,(p-1)*NP + q) = rhs(3,(p-1)*NP + q) - (pressure(p,q+1) - pressure(p,q-1))/(2.0_DP*dely)
 
-                    diff_plus = (yvel(p,q+1) - yvel(p,q))/delx &
+                    diff_plus = (yvel(p+1,q) - yvel(p,q))/delx &
                      + ((xvel(p,q+1) - xvel(p,q-1))/(2.0_DP*dely) + (xvel(p+1,q+1) - xvel(p+1,q-1))/(2.0_DP*dely))/2.0_DP
                     diff_plus = nu*(dens(p,q) + dens(p+1,q))/2.0_DP*diff_plus
-                    diff_minus = (yvel(p,q) - yvel(p,q-1))/delx &
+                    diff_minus = (yvel(p,q) - yvel(p-1,q))/delx &
                      + ((xvel(p,q+1) - xvel(p,q-1))/(2.0_DP*dely) + (xvel(p-1,q+1) - xvel(p-1,q-1))/(2.0_DP*dely))/2.0_DP
                     diff_minus = nu*(dens(p,q) + dens(p-1,q))/2.0_DP*diff_minus
                     rhs(3,(p-1)*NP + q) = rhs(3,(p-1)*NP + q) + (diff_plus - diff_minus)/delx
@@ -381,19 +302,6 @@ module compressible
                     rhs(3,(p-1)*NP + q) = rhs(3,(p-1)*NP + q) + (diff_plus - diff_minus)/dely
 
                     ! Energy Equation
-                    !rhs(4,(p-1)*NP + q) = (dens_new(p,q)*ener_new(p,q) - dens(p,q)*ener(p,q))/delt
-                    !rhs(4,(p-1)*NP + q) = rhs(4,(p-1)*NP + q) &
-                    !    + max(usign,0.0_DP)*(dens(p,q)*xvel(p,q)*ener(p,q) - dens(p-1,q)*xvel(p-1,q)*ener(p-1,q))/(delx) &
-                    !    - min(usign,0.0_DP)*(dens(p+1,q)*xvel(p+1,q)*ener(p+1,q) - dens(p,q)*xvel(p,q)*ener(p,q))/(delx) &
-                    !    + max(vsign,0.0_DP)*(dens(p,q)*yvel(p,q)*ener(p,q) - dens(p,q-1)*yvel(p,q-1)*ener(p,q-1))/(delx) &
-                    !    - min(vsign,0.0_DP)*(dens(p,q+1)*yvel(p,q+1)*ener(p,q+1) - dens(p,q)*yvel(p,q)*ener(p,q))/(delx)
-                    !Flux_plus = (dens(p,q)*ener(p,q)*xvel(p,q) + dens(p+1,q)*ener(p+1,q)*xvel(p+1,q))/2.0_DP
-                    !Flux_minus = (dens(p,q)*ener(p,q)*xvel(p,q) + dens(p-1,q)*ener(p-1,q)*xvel(p-1,q))/2.0_DP
-                    !rhs(4,(p-1)*NP + q) = rhs(4,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
-                    !Flux_plus = (dens(p,q)*ener(p,q)*yvel(p,q) + dens(p,q+1)*ener(p,q+1)*yvel(p,q+1))/2.0_DP
-                    !Flux_minus = (dens(p,q)*ener(p,q)*yvel(p,q) + dens(p,q-1)*ener(p,q-1)*yvel(p,q-1))/2.0_DP
-                    !rhs(4,(p-1)*NP + q) = rhs(4,(p-1)*NP + q) + (Flux_plus - Flux_minus)/delx
-
                     usign = (xvel(p,q)+xvel(p+1,q)+1.0e-10_DP)/abs((xvel(p,q)+xvel(p+1,q))+1.0e-10_DP)
                     Flux_plus = max(usign,0.0_DP)*(dens(p,q)*ener(p,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q))) &
                         - min(usign,0.0_DP)*(dens(p+1,q)*ener(p+1,q)*0.5_DP*(xvel(p,q)+xvel(p+1,q)))
@@ -422,28 +330,17 @@ module compressible
                     diff_minus = lam_rhocp*cp*(dens(p,q) + dens(p,q-1))/2.0_DP*(temperature(p,q)-temperature(p,q-1))/dely
                     rhs(4,(p-1)*NP + q) = rhs(4,(p-1)*NP + q) + (diff_plus - diff_minus)/dely
 
-                    !dissip = (5.0_DP/9.0_DP*(((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx))**2+((yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*delx))**2) &
-                    !   - 8.0_DP/9.0_DP*((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx))*((yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*delx)) &
-                    !   + 1.0_DP/2.0_DP*(((xvel(p,q+1) - xvel(p,q-1))/(2.0_DP*delx))**2+((yvel(p+1,q) - yvel(p-1,q))/(2.0_DP*delx))**2) &
-                    !   + ((xvel(p,q+1) - xvel(p,q-1))/(2.0_DP*delx))*((yvel(p+1,q) - yvel(p-1,q))/(2.0_DP*delx)) )
-
-                    !dissip = ((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx))**2 &
-                    !    + ((yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*dely))**2 &
-                    !    + 0.5_DP*((xvel(p,q+1) - xvel(p,q-1))/(2.0_DP*dely) + (yvel(p+1,q) - yvel(p-1,q))/(2.0_DP*delx))**2 &
-                    !    - 1.0_DP/3.0_DP*((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx) + (yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*dely))**2
-                    dissip = 2.0_DP/3.0_DP*(((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx))**2 &
-                        + ((yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*dely))**2 &
-                        - ((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx))*((yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*dely))) &
-                        + 0.5_DP*(((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*dely))**2 &
-                        + ((yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*delx))**2)
-                    rhs(4,(p-1)*NP + q) = rhs(4,(p-1)*NP + q) + 2.0_DP*nu*dens(p,q)*dissip
+                    dissip = 2.0_DP*((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx))**2 &
+                        + 2.0_DP*((yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*dely))**2 &
+                        + ((yvel(p+1,q) - yvel(p-1,q))/(2.0_DP*delx) + (xvel(p,q+1) - xvel(p,q-1))/(2.0_DP*dely))**2 &
+                        - 2.0_DP/3.0_DP*((xvel(p+1,q) - xvel(p-1,q))/(2.0_DP*delx) + (yvel(p,q+1) - yvel(p,q-1))/(2.0_DP*dely))**2
+                    rhs(4,(p-1)*NP + q) = rhs(4,(p-1)*NP + q) + nu*dens(p,q)*dissip
 
                     ! Update variables
                     dens_new(p,q) = dens(p,q) + rhs(1,(p-1)*NP + q)*delt
                     xvel_new(p,q) = (dens(p,q)*xvel(p,q) + rhs(2,(p-1)*NP + q)*delt)/dens_new(p,q)
                     yvel_new(p,q) = (dens(p,q)*yvel(p,q) + rhs(3,(p-1)*NP + q)*delt)/dens_new(p,q)
                     ener_new(p,q) = (dens(p,q)*ener(p,q) + rhs(4,(p-1)*NP + q)*delt)/dens_new(p,q)
-                    !print *, "RHS", p,q, rhs(2,(p-1)*NP + q), xvel_new(p,q), rhs(3,(p-1)*NP + q), yvel_new(p,q)
                 end do
             end do
             !$OMP END PARALLEL DO
@@ -457,7 +354,7 @@ module compressible
 
     end subroutine compressible_run
 
-subroutine compressible_output(output_file)
+subroutine compressible_finalize(output_file)
     use precision
     implicit none
     character(len=*), intent(in) :: output_file
@@ -465,7 +362,6 @@ subroutine compressible_output(output_file)
     character(len=200) :: cmd, dirpath
     integer :: i, j, p
 
-    ! === Extract directory path from output_file ===
     p = len_trim(output_file)
     do while (p > 0 .and. output_file(p:p) /= '/')
         p = p - 1
@@ -473,13 +369,10 @@ subroutine compressible_output(output_file)
 
     if (p > 0) then
         dirpath = output_file(1:p-1)
-
-        ! Create directory if it doesn't exist
         write(cmd,'("mkdir -p ",A)') trim(dirpath)
         call execute_command_line(cmd)
     end if
 
-    ! === Open file ===
     unit = 99
     open(unit=unit, file=trim(output_file), status='replace', action='write', iostat=ios)
     if (ios /= 0) then
@@ -487,7 +380,6 @@ subroutine compressible_output(output_file)
         return
     end if
 
-    ! === Write arrays ===
     write(unit,*) "dens:"
     do i = 1, NP
         write(unit,'(1000ES15.7)') dens(1:NP,i)
@@ -517,10 +409,15 @@ subroutine compressible_output(output_file)
     do i = 1, NP
         write(unit,'(1000ES15.7)') pressure(1:NP,i)
     end do
-
     close(unit)
 
-end subroutine compressible_output
+    deallocate(pressure)
+    deallocate(temperature)
+    deallocate(dens)
+    deallocate(xvel)
+    deallocate(yvel)
+    deallocate(ener)
 
+end subroutine compressible_finalize
 
 end module

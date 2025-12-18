@@ -3,40 +3,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 
-delts = [3e-6, 2e-6, 1e-6, 5e-7,1e-7]
-delts = [5e-8, 1e-8]
-#delts = [0.000001]
-
-def partf():
-    print("Running Part f")
-    t_end = 0.1
-
-    # temporal convergence
-    xnum = 50
-    #delts = [0.0001, 0.00001]
-    for delt in delts:
-        output_file = f'./partf/files/{delt:.0e}'.replace('e-', 'em').replace('e+', 'ep') + '.txt'
-        print(output_file)
-        process = subprocess.Popen(
-            ["./mp2", str(xnum), str(delt), str(t_end), str(output_file)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True
-        )
-
-        for line in process.stdout:
-            print(line, end='')
-
-        process.wait()
-
-        #with open(output_file, 'r') as f:
-        #    lines = f.readlines()
-        #    x_vec1 = (lines[0].strip()).split()
-        #    vel_vec1 = (lines[-1].strip()).split()
-        #x_vec1 = np.array(x_vec1[1:], dtype=float)
-        #vel_vec1 = np.array(vel_vec1[1:], dtype=float)
-
-
 def read_field(filename):
     fields = {}
     current = None
@@ -67,6 +33,130 @@ def read_field(filename):
         fields[current] = np.array(buffer, dtype=float)
 
     return fields
+
+
+def time_convergence():
+    print("Running Part f: temporal convergence")
+    t_end = 0.1
+
+    # temporal convergence
+    numx = 50
+    #delts = [0.0001, 0.00001]
+    for delt in delts:
+        output_file = f'./partf/time_files/{delt:.0e}'.replace('e-', 'em').replace('e+', 'ep') + '.txt'
+        print(output_file)
+        process = subprocess.Popen(
+            ["./mp2", str(numx), str(delt), str(t_end), str(Ma), str(output_file)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True
+        )
+
+        for line in process.stdout:
+            print(line, end='')
+
+        process.wait()
+
+
+
+def time_convergence_plot():
+
+    max_vel = []
+    for delt in delts:
+        output_file = f'./partf/time_files/{delt:.0e}'.replace('e-', 'em').replace('e+', 'ep') + '.txt'
+    
+        # -------- Load data --------
+        data = read_field(output_file)
+        dens = data["dens"]
+        xvel = data["xvel"]
+        yvel = data["yvel"]
+        ener = data["ener"]
+        velmag = np.sqrt(xvel**2 + yvel**2)
+        max_vel.append(np.max(velmag))
+    
+    # Take the "exact" solution as the one with the smallest delt
+    exact_idx = np.argmin(delts)
+    exact_vel = max_vel[exact_idx]
+
+    # Create arrays excluding the exact solution
+    delts_plot = np.array([delts[i] for i in range(len(delts)) if i != exact_idx])
+    max_vel_plot = np.array([max_vel[i] for i in range(len(max_vel)) if i != exact_idx])
+    
+    # Compute absolute error
+    rel_error = np.abs(max_vel_plot - exact_vel)
+
+    # Log-log plot
+    plt.figure()
+    plt.loglog(delts_plot, rel_error, marker='o', linestyle='-', label='Data')
+    plt.loglog(delts_plot, delts_plot, 'r--', label=r'$O(\Delta t)$')
+    plt.xlabel(r"$\Delta t$")
+    plt.ylabel("Error")
+    plt.legend()
+    plt.grid(True, which="both", ls="--", alpha=0.3)
+    plt.tight_layout()
+    plt.savefig("time_converge.png", dpi=300)
+
+def space_convergence():
+    print("Running Part f: spatial convergence")
+    t_end = 0.1
+
+    # temporal convergence
+    delt = 1e-6
+    #delts = [0.0001, 0.00001]
+    for numx in numxs:
+        output_file = f'./partf/space_files/{numx}.txt'
+        print(output_file)
+        process = subprocess.Popen(
+            ["./mp2", str(numx), str(delt), str(t_end), str(Ma), str(output_file)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True
+        )
+
+        for line in process.stdout:
+            print(line, end='')
+
+        process.wait()
+
+
+
+def space_convergence_plot():
+
+    max_vel = []
+    for numx in numxs:
+        output_file = f'./partf/space_files/{numx}.txt'
+    
+        # -------- Load data --------
+        data = read_field(output_file)
+        dens = data["dens"]
+        xvel = data["xvel"]
+        yvel = data["yvel"]
+        ener = data["ener"]
+        velmag = np.sqrt(xvel**2 + yvel**2)
+        max_vel.append(np.max(velmag))
+    
+    # Take the "exact" solution as the one with the largest numx
+    exact_idx = np.argmax(numxs)
+    exact_vel = max_vel[exact_idx]
+
+    # Create arrays excluding the exact solution
+    numxs_plot = np.array([numxs[i] for i in range(len(numxs)) if i != exact_idx])
+    max_vel_plot = np.array([max_vel[i] for i in range(len(max_vel)) if i != exact_idx])
+    
+    # Compute relative error
+    rel_error = np.abs(max_vel_plot - exact_vel)
+    delx = 1 / numxs_plot
+
+    # Log-log plot
+    plt.figure()
+    plt.loglog(delx, rel_error, marker='o', linestyle='-', label='Data')
+    plt.loglog(delx, delx, 'r--', label=r'$O(\Delta x)$')
+    plt.xlabel(r"$\Delta x$")
+    plt.ylabel("Error")
+    plt.legend()
+    plt.grid(True, which="both", ls="--", alpha=0.3)
+    plt.tight_layout()
+    plt.savefig("space_converge.png", dpi=300)
 
 def plot_functions():
 
@@ -170,38 +260,14 @@ def plot_functions():
     plt.show()
 
 
-def convergence_plot():
 
-    max_vel = []
-    for delt in delts:
-        output_file = f'./partf/files/{delt:.0e}'.replace('e-', 'em').replace('e+', 'ep') + '.txt'
-    
-        # -------- Load data --------
-        data = read_field(output_file)
+Ma = 0.025
+delts = [2e-6, 1e-6, 7e-7, 5e-7, 3e-7,1e-7, 5e-8] #, 4e-8]
+#delts = [7e-7, 3e-7]
+time_convergence()
+time_convergence_plot()
 
-        dens = data["dens"]
-        xvel = data["xvel"]
-        yvel = data["yvel"]
-        ener = data["ener"]
-        velmag = np.sqrt(xvel**2 + yvel**2)
-        max_vel.append(np.max(velmag))
-        # Take the "exact" solution as the one with the smallest delt
-    exact_vel = max_vel[np.argmin(delts)]
-
-    # Compute relative error
-    rel_error = np.abs(max_vel - exact_vel) / exact_vel
-
-    # Log-log plot
-    plt.figure()
-    plt.loglog(delts, rel_error, marker='o', linestyle='-')
-    plt.loglog(delts, delts, 'r--', label=f'O(Δt)')
-    plt.xlabel("Δt")
-    plt.ylabel("Relative Error")
-    plt.title("Relative Error of Max Velocity vs Δt")
-    plt.grid(True, which="both", ls="--")
-    plt.tight_layout()
-    plt.show()
-
-partf()
-convergence_plot()
-#plot_functions()
+numxs = [5, 10, 20, 50, 70, 100, 200]
+#numxs = [200]
+space_convergence()
+space_convergence_plot()
