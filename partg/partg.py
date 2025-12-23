@@ -44,7 +44,7 @@ def mach_testing():
         output_file = f'./partg/files/{mach:.0e}'.replace('e-', 'em').replace('e+', 'ep') + '.txt'
         print(output_file)
         process = subprocess.Popen(
-            ["./mp2", str(numx), str(delt), str(t_end), str(mach), str(output_file)],
+            ["./mp3", str(numx), str(delt), str(t_end), str(mach), str(output_file)],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True
@@ -76,57 +76,56 @@ def mach_testing_plot():
         )
 
         data = read_field(output_file)
-        dens = data["dens"]
         xvel = data["xvel"]
         yvel = data["yvel"]
-        ener = data["ener"]
+        pressure = data["pressure"]
         velmag = np.sqrt(xvel**2 + yvel**2)
-        
-        all_data.append((mach, dens, xvel, yvel, ener, velmag))
 
-    ny, nx = all_data[0][1].shape
+        all_data.append({
+            "mach": mach,
+            "xvel": xvel,
+            "yvel": yvel,
+            "velmag": velmag,
+            "pressure": pressure
+        })
+
+    ny, nx = all_data[0]["xvel"].shape
     X, Y = np.meshgrid(np.arange(nx), np.arange(ny))
 
-    # Define fields to plot
+    # ---------- fields to plot ----------
     fields_to_plot = [
-        ('velmag', 5, '|v|', 'Velocity Magnitude'),
-        ('xvel', 2, 'u', 'X Velocity'),
-        ('yvel', 3, 'v', 'Y Velocity'),
-        ('ener', 4, 'e', 'Energy'),
-        ('dens', 1, r'$\rho$', 'Density')
+        ("velmag", "|v|", "Velocity Magnitude"),
+        ("xvel",   "u",   "X Velocity"),
+        ("yvel",   "v",   "Y Velocity"),
+        ("pressure", "p", "Pressure"),
     ]
 
     # ---------- plotting ----------
-    for field_name, field_idx, label, title in fields_to_plot:
+    for field, label, title in fields_to_plot:
         fig, axes = plt.subplots(nrows, ncols, figsize=(5*ncols, 4*nrows))
         axes = np.atleast_2d(axes)
 
-        for ax, data_tuple in zip(axes.flat, all_data):
-            mach = data_tuple[0]
-            field_data = data_tuple[field_idx]
-            
+        for ax, d in zip(axes.flat, all_data):
             cf = ax.contourf(
-                X, Y, field_data,
+                X, Y, d[field],
                 levels=50
             )
-            ax.set_title(f"Mach = {mach:.2f}")
+            ax.set_title(f"Mach = {d['mach']:.2f}")
             ax.set_xlabel("x")
             ax.set_ylabel("y")
             ax.invert_yaxis()
-            
-            # Add individual colorbar for this subplot
             plt.colorbar(cf, ax=ax, label=label)
 
         # Remove unused subplots
         for ax in axes.flat[len(all_data):]:
             ax.axis("off")
 
-        fig.tight_layout()
-        plt.savefig(f"{field_name}_mach_grid.png", dpi=300)
+        fig.suptitle(title, fontsize=16)
+        fig.tight_layout(rect=[0, 0, 1, 0.96])
+        plt.savefig(f"{field}_mach_grid.png", dpi=300)
         plt.close()
 
-
 machs = [0.05, 0.1, 0.2, 0.4, 0.8]
-machs = [0.8]
-mach_testing()
+#machs = [0.025]
+#mach_testing()
 mach_testing_plot()

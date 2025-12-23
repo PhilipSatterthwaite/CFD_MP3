@@ -1,28 +1,16 @@
-Hi Izzy!
-
 Compiling:
-    mp2.f90 can be compiled with gfortran using the following command:
-    gfortran precision.f90 compressible.f90 mp2.f90 -llapack -lopenblas -O3 -o mp2
+    mp3.f90 can be compiled with gfortran using the following command:
+    gfortran precision.f90 incompressible.f90 mp3.f90 -llapack -lopenblas -O3 -o mp3
 
 Running:
-    mp2.exe can be run with inputs formatted as follows:
-    ./mp1 [x] [t] [end][output]
+    mp3.exe can be run with inputs formatted as follows:
+    ./mp3 [x] [t] [end] [mach] [output]
     [x] = number of grid points (in both directions)
     [t] = time step size
+    [mach] mach number
     [end] = end time t
     [output] = output directory and file name where the .txt file of data will be saved
-    example: ./mp2 100 0.001 1.0 ./test.txt
-
-Code structure:
-    mp1.f90 reads in the input variables and calls scheme1.f90 for scheme 1 
-    and scheme2.f90 for scheme 2.
-    Note: 
-    The solution matrix is allocated before the run (not written to file during the run),
-    so extremely small spatial and temporal resolution or runs to extremely long end times
-    will cause a memory error.
+    example: ./mp3 100 0.001 1.0 0.025 ./test.txt
 
 Assignment organization:
-    Running mp1.py will sequentially run 4 python functions that call mp1.exe as necessary 
-    and produce the plots used in the the final submission.
-    Each function can also be run individually by commenting out necessary lines.
-
+    Running partf/partf.py and partg/partg.py will generate the plots shown in the report.

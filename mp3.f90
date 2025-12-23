@@ -1,5 +1,5 @@
-program mp2
-    use compressible
+program mp3
+    use incompressible
     use precision
     implicit none
 
@@ -26,8 +26,8 @@ program mp2
     call get_command_argument(5,output_dir)
     output_dir = trim(output_dir)
 
-    call compressible_initialize(num_x, Mach)
-    call compressible_run(del_time, end_time)
-    call compressible_finalize(output_dir)
+    call incompressible_initialize(num_x, Mach)
+    call incompressible_run(del_time, end_time)
+    call incompressible_finalize(output_dir)
 
-end program mp2
+end program mp3

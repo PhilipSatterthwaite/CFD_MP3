@@ -46,7 +46,7 @@ def time_convergence():
         output_file = f'./partf/time_files/{delt:.0e}'.replace('e-', 'em').replace('e+', 'ep') + '.txt'
         print(output_file)
         process = subprocess.Popen(
-            ["./mp2", str(numx), str(delt), str(t_end), str(Ma), str(output_file)],
+            ["./mp3", str(numx), str(delt), str(t_end), str(Ma), str(output_file)],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True
@@ -67,10 +67,8 @@ def time_convergence_plot():
     
         # -------- Load data --------
         data = read_field(output_file)
-        dens = data["dens"]
         xvel = data["xvel"]
         yvel = data["yvel"]
-        ener = data["ener"]
         velmag = np.sqrt(xvel**2 + yvel**2)
         max_vel.append(np.max(velmag))
     
@@ -88,7 +86,7 @@ def time_convergence_plot():
     # Log-log plot
     plt.figure()
     plt.loglog(delts_plot, rel_error, marker='o', linestyle='-', label='Data')
-    plt.loglog(delts_plot, delts_plot, 'r--', label=r'$O(\Delta t)$')
+    plt.loglog(delts_plot, delts_plot*10, 'r--', label=r'$O(\Delta t)$')
     plt.xlabel(r"$\Delta t$")
     plt.ylabel("Error")
     plt.legend()
@@ -107,7 +105,7 @@ def space_convergence():
         output_file = f'./partf/space_files/{numx}.txt'
         print(output_file)
         process = subprocess.Popen(
-            ["./mp2", str(numx), str(delt), str(t_end), str(Ma), str(output_file)],
+            ["./mp3", str(numx), str(delt), str(t_end), str(Ma), str(output_file)],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True
@@ -128,10 +126,8 @@ def space_convergence_plot():
     
         # -------- Load data --------
         data = read_field(output_file)
-        dens = data["dens"]
         xvel = data["xvel"]
         yvel = data["yvel"]
-        ener = data["ener"]
         velmag = np.sqrt(xvel**2 + yvel**2)
         max_vel.append(np.max(velmag))
     
@@ -150,7 +146,7 @@ def space_convergence_plot():
     # Log-log plot
     plt.figure()
     plt.loglog(delx, rel_error, marker='o', linestyle='-', label='Data')
-    plt.loglog(delx, delx, 'r--', label=r'$O(\Delta x)$')
+    plt.loglog(delx, delx**2*100, 'r--', label=r'$O(\Delta x^2)$')
     plt.xlabel(r"$\Delta x$")
     plt.ylabel("Error")
     plt.legend()
@@ -158,116 +154,15 @@ def space_convergence_plot():
     plt.tight_layout()
     plt.savefig("space_converge.png", dpi=300)
 
-def plot_functions():
-
-    #for delt in delts:
-    output_file = f'./partf/files/{delts[0]:.0e}'.replace('e-', 'em').replace('e+', 'ep') + '.txt'
-    
-    # -------- Load data --------
-    data = read_field(output_file)
-
-    dens = data["dens"]
-    xvel = data["xvel"]
-    yvel = data["yvel"]
-    ener = data["ener"]
-
-    ny, nx = dens.shape
-    X, Y = np.meshgrid(np.arange(nx), np.arange(ny))
-
-    # -------- Density --------
-    plt.figure()
-    plt.contourf(X, Y, dens, 50)
-    plt.colorbar(label="Density")
-    plt.title("Density")
-    plt.xlabel("x")
-    plt.ylabel("y")
-    plt.tight_layout()
-    plt.gca().invert_yaxis()
-    plt.show()
-
-    # -------- Energy --------
-    plt.figure()
-    plt.contourf(X, Y, ener, 50)
-    plt.colorbar(label="Energy")
-    plt.title("Energy")
-    plt.xlabel("x")
-    plt.ylabel("y")
-    plt.tight_layout()
-    plt.gca().invert_yaxis()
-    plt.show()
-
-    plt.figure()
-    plt.contourf(X, Y, xvel, 50)
-    plt.colorbar(label="|Velocity|")
-    plt.title("X Velocity")
-    plt.xlabel("x")
-    plt.ylabel("y")
-    plt.tight_layout()
-    plt.gca().invert_yaxis()
-    plt.show()
-
-    plt.figure()
-    plt.contourf(X, Y, yvel, 50)
-    plt.colorbar(label="|Velocity|")
-    plt.title("Y Velocity")
-    plt.xlabel("x")
-    plt.ylabel("y")
-    plt.tight_layout()
-    plt.gca().invert_yaxis()
-    plt.show()
-    # -------- Velocity Magnitude --------
-    velmag = np.sqrt(xvel**2 + yvel**2)
-
-    plt.figure()
-    plt.contourf(X, Y, velmag, 50)
-    plt.colorbar(label="|Velocity|")
-    plt.title("Velocity Magnitude")
-    plt.xlabel("x")
-    plt.ylabel("y")
-    plt.tight_layout()
-    plt.gca().invert_yaxis()
-    plt.show()
-
-    # -------- Velocity Vectors --------
-    # Normalize vectors so all arrows have the same length
-    u = xvel / velmag
-    v = yvel / velmag
-
-    skip = max(nx // 25, 1)
-
-    plt.figure(figsize=(10, 8))
-    Q = plt.quiver(
-        X[::skip, ::skip],
-        Y[::skip, ::skip],
-        u[::skip, ::skip],
-        v[::skip, ::skip],
-        velmag[::skip, ::skip],  # color = magnitude
-        cmap='viridis',
-        scale=25,           # HIGHER number = smaller arrows
-        scale_units='width', # keeps arrows consistent across different plot sizes
-        width=0.003,        # arrow shaft thickness
-        headwidth=3,        # arrow head width
-        headlength=4,       # arrow head length
-        minlength=0.1       # don't draw arrows that are too small
-    )
-    plt.colorbar(Q, label="Velocity magnitude")
-    plt.gca().set_aspect('equal')  # equal aspect ratio
-    plt.gca().invert_yaxis()  # top-left = (0,0)
-    plt.xlabel("x")
-    plt.ylabel("y")
-    plt.title("Velocity Field (uniform arrow length, color = magnitude)")
-    plt.tight_layout()
-    plt.show()
-
 
 
 Ma = 0.025
-delts = [2e-6, 1e-6, 7e-7, 5e-7, 3e-7,1e-7, 5e-8] #, 4e-8]
+delts = [2e-6, 1e-6, 7e-7, 5e-7, 3e-7, 5e-8] #, 4e-8]
 #delts = [7e-7, 3e-7]
-time_convergence()
+#time_convergence()
 time_convergence_plot()
 
-numxs = [5, 10, 20, 50, 70, 100, 200]
-#numxs = [200]
-space_convergence()
+numxs = [100, 110, 120, 130, 140, 300]
+#numxs = [300]
+#space_convergence()
 space_convergence_plot()
